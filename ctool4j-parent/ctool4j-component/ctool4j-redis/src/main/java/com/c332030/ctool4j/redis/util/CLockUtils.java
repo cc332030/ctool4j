@@ -102,6 +102,7 @@ public class CLockUtils {
      * @param valueSupplier 锁成功操作
      * @return 锁成功操作结果
      * @param <T> 返回结果类型
+     * @see CLockUtils#lock
      */
     @Deprecated
     public <T> T tryLockThenRun(String key, int waitSeconds, CSupplier<T> valueSupplier) {
@@ -115,6 +116,7 @@ public class CLockUtils {
      * @param failureRunnable 锁失败操作
      * @return 锁成功操作结果
      * @param <T> 返回结果类型
+     * @see CLockUtils#lock
      */
     @Deprecated
     public <T> T tryLockThenRun(String key, CSupplier<T> valueSupplier, CRunnable failureRunnable) {
@@ -129,6 +131,7 @@ public class CLockUtils {
      * @param failureRunnable 锁失败操作
      * @return 锁成功操作结果
      * @param <T> 返回结果类型
+     * @see CLockUtils#lock
      */
     @Deprecated
     public <T> T tryLockThenRun(String key, int waitSeconds, CSupplier<T> valueSupplier, CRunnable failureRunnable) {
@@ -142,6 +145,7 @@ public class CLockUtils {
      * @param valueSupplier 锁成功操作
      * @return 锁成功操作结果
      * @param <T> 返回结果类型
+     * @see CLockUtils#lock
      */
     @Deprecated
     public <T> T tryLockThenRun(String key, Duration waitDuration, CSupplier<T> valueSupplier) {
@@ -156,6 +160,7 @@ public class CLockUtils {
      * @param failureRunnable 锁失败操作
      * @return 锁成功操作结果
      * @param <T> 返回结果类型
+     * @see CLockUtils#lock
      */
     @Deprecated
     public <T> T tryLockThenRun(String key, Duration waitDuration, CSupplier<T> valueSupplier, CRunnable failureRunnable) {
@@ -167,6 +172,7 @@ public class CLockUtils {
      * @param key lockKey
      * @param waitSeconds 等锁秒数
      * @param runnable 锁成功操作
+     * @see CLockUtils#lock
      */
     @Deprecated
     public void tryLockThenRun(String key, int waitSeconds, CRunnable runnable) {
@@ -178,6 +184,7 @@ public class CLockUtils {
      * @param key lockKey
      * @param runnable 锁成功操作
      * @param failureRunnable 锁失败操作
+     * @see CLockUtils#lock
      */
     @Deprecated
     public void tryLockThenRun(String key, CRunnable runnable, CRunnable failureRunnable) {
@@ -190,6 +197,7 @@ public class CLockUtils {
      * @param waitSeconds 等锁秒数
      * @param runnable 锁成功操作
      * @param failureRunnable 锁失败操作
+     * @see CLockUtils#lock
      */
     @Deprecated
     public void tryLockThenRun(String key, int waitSeconds, CRunnable runnable, CRunnable failureRunnable) {
@@ -201,6 +209,7 @@ public class CLockUtils {
      * @param key lockKey
      * @param waitDuration 等待时长
      * @param runnable 锁成功操作
+     * @see CLockUtils#lock
      */
     @Deprecated
     public void tryLockThenRun(String key, Duration waitDuration, CRunnable runnable) {
@@ -213,6 +222,7 @@ public class CLockUtils {
      * @param waitDuration 等待时长
      * @param runnable 锁成功操作
      * @param failureRunnable 锁失败操作
+     * @see CLockUtils#lock
      */
     @Deprecated
     public void tryLockThenRun(String key, Duration waitDuration, CRunnable runnable, CRunnable failureRunnable) {
