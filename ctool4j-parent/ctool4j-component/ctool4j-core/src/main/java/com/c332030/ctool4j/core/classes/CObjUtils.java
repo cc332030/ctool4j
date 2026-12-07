@@ -71,7 +71,7 @@ import java.util.Objects;
  * </ul>
  *
  * @since 2024/3/19
- * @version 1.0
+ * @version 1.1
  */
 @UtilityClass
 public class CObjUtils {
@@ -137,7 +137,10 @@ public class CObjUtils {
      * @return 对象或默认值
      */
     public <T> T defaultIfNull(final T object, CSupplier<T> defaultValueSupplier) {
-        return object != null ? object : defaultValueSupplier.get();
+        if(null != object) {
+            return object;
+        }
+        return defaultValueSupplier.get();
     }
 
     /**
@@ -341,7 +344,7 @@ public class CObjUtils {
     /**
      * 合并两个值
      *
-     * <h2>合并（merge）</h2>
+     * <p><b>合并（merge）</b></p>
      * <ul>
      *   <li>v1 不可用返回 v2，v2 不可用返回 v1；两者可用且 merge 为 null 抛 IllegalStateException；</li>
      *   <li>否则执行 merge。</li>

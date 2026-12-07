@@ -11,7 +11,6 @@ import com.c332030.ctool4j.definition.function.CFunction;
 import lombok.CustomLog;
 import lombok.experimental.UtilityClass;
 import lombok.val;
-import lombok.var;
 
 import java.time.*;
 import java.time.temporal.ChronoUnit;
@@ -80,7 +79,7 @@ import java.util.Date;
  * </ul>
  *
  * @since 2025/12/7
- * @version 1.0
+ * @version 1.1
  */
 @CustomLog
 @UtilityClass
@@ -94,7 +93,7 @@ public class CDateUtils {
     /**
      * 默认时区（系统时区）
      */
-    public static final ZoneId DEFAULT_ZONE_ID = ZoneId.systemDefault();
+    public final ZoneId DEFAULT_ZONE_ID = ZoneId.systemDefault();
 
     /**
      * 获取初始日期（epoch 0）
@@ -276,7 +275,10 @@ public class CDateUtils {
             return null;
         }
         val millis = toMillis(mills);
-        return null == millis ? null : new Date(millis);
+        if(null == millis) {
+            return null;
+        }
+        return new Date(millis);
     }
 
     /**
@@ -358,7 +360,10 @@ public class CDateUtils {
             return null;
         }
         val millis = toMillis(mills);
-        return null == millis ? null : Instant.ofEpochMilli(millis);
+        if(null == millis) {
+            return null;
+        }
+        return Instant.ofEpochMilli(millis);
     }
 
     /**
@@ -519,7 +524,7 @@ public class CDateUtils {
         }
         return calc(value, zonedDateTime -> {
 
-            var zonedDateTimeNew = zonedDateTime;
+            ZonedDateTime zonedDateTimeNew = zonedDateTime;
             for (T t : collection) {
                 zonedDateTimeNew = function.apply(zonedDateTimeNew, t);
             }

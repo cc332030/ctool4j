@@ -146,9 +146,12 @@ public class CBeanUtilsPerfTests {
         while(null != base && !Files.isDirectory(base.resolve("doc").resolve("design"))) {
             base = base.getParent();
         }
-        Path reportPath = null == base
-                ? Paths.get(System.getProperty("user.dir"), "target", fileName)
-                : base.resolve("doc").resolve("design").resolve("core").resolve("perf").resolve(fileName);
+        Path reportPath;
+        if(null == base) {
+            reportPath = Paths.get(System.getProperty("user.dir"), "target", fileName);
+        } else {
+            reportPath = base.resolve("doc").resolve("design").resolve("core").resolve("perf").resolve(fileName);
+        }
 
         report.writeTo(reportPath);
         // 该用例的可断言产出即报告本身：用例非空、且报告已落盘（供性能结论引用）

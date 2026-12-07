@@ -37,12 +37,14 @@ import java.util.Objects;
  *   子类因此退化为类型具体化（如 {@code extends CCommaCollectionTypeHandler<Integer>}）。</li>
  *   <li><b>脏数据容错</b>：单值转换失败返回 {@code null}（该元素被跳过，并记 debug 日志），不让整行读取失败；
  *   空串/{@code null} 返回 {@code null} 而非空集合，与写侧"空集合写 {@code null}"对称。</li>
+ *   <li><b>脏数据容错</b>：单值转换失败返回 {@code null}（该元素被跳过，并记 debug 日志），不让整行读取失败；
+ *   空串/{@code null} 返回 {@code null} 而非空集合，与写侧"空集合写 {@code null}"对称。</li>
  *   <li><b>元素类型须支持按值往返</b>：本类按单值文本存储，要求"同一取值写出去、读回来仍是同一个取值"。
  *   构造期用取值探针（{@link CTextRoundTrip}）验证；不满足即构造失败并指明失败取值与落库/读回结果——
  *   否则写侧与读侧的文本写法一旦对不上，就会写成功、读不回来，且全程无异常、无日志
  *   （如 {@code java.util.Date} 落库为 {@code "Thu Jan 01 08:00:00 CST 1970"} 这类依赖时区与本地化的文本，
  *   与读侧解析出的取值不等、且同一时刻的文本随环境变化）。</li>
- *   <li><b>包装层不下沉</b>：本类是纯静态类型转换，不需要容器，故落在 base 层（{@code ctool4j-mybatis-base}）、两侧不复制。</li>
+ *   <li><b>包装层不下沉</b>：本类是纯静态类型转换，不需要容器，故落在 base 层（{@code ctool4j-mybatis-base}）、其余模块不复制。</li>
  * </ul>
  *
  * <h2>兜底设计</h2>
@@ -85,8 +87,6 @@ import java.util.Objects;
  * <h2>已知限制与取舍</h2>
  * <ul>
  *   <li>元素类型必须在子类（或其父类）上具体化；解析交给 Hutool {@code TypeUtil}，故多层泛型透传也能解析。</li>
- *   <li>元素类型须支持按值往返（如 {@code String}/{@code Integer}/{@code Long}）；按值往返对运行时的"值"
- *   成立、不涉及类型异构的边界：把这些类型相互转换后得到的取值本身往返成立，故跨类型转换不构成本条的失效来源。</li>
  *   <li>拼接与分割交给本项目 {@code CStrUtils}（{@code join}/{@code splitToList}），元素转换交给 Hutool {@code Convert}。</li>
  * </ul>
  *
@@ -161,6 +161,7 @@ public abstract class CCommaCollectionTypeHandler<T extends Serializable> extend
     }
 
     /**
+
      * 校验元素类型支持"对象 ⇄ 单值文本"的往返转换
      *
      * <p>本类把集合元素拼成逗号分隔的<b>单值文本</b>落库，故元素类型必须能按值往返：把一个取值写出去、

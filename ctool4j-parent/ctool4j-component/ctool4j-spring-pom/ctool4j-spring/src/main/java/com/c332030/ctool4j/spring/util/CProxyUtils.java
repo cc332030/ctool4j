@@ -88,7 +88,7 @@ import java.lang.reflect.Proxy;
  * </ul>
  *
  * @since 2025/11/22
- * @version 1.2
+ * @version 1.3
  */
 @CustomLog
 @UtilityClass
@@ -222,7 +222,10 @@ public class CProxyUtils {
 
         // 2. 退回类加载器记录的包定义（供 getPackage() 为 null 的动态生成类使用）
         val pkgName = getDeclaredPackageName(clazz);
-        return null == pkgName || pkgName.isEmpty() ? null : pkgName;
+        if (null == pkgName || pkgName.isEmpty()) {
+            return null;
+        }
+        return pkgName;
     }
 
     /**
@@ -233,7 +236,7 @@ public class CProxyUtils {
      * @param clazz 类
      * @return 包名；取不到时返回 null
      */
-    private static String getDeclaredPackageName(Class<?> clazz) {
+    private String getDeclaredPackageName(Class<?> clazz) {
 
         if (clazz.isArray() || clazz.isPrimitive()) {
             return null;
@@ -256,7 +259,7 @@ public class CProxyUtils {
      * @param object 待解析对象
      * @return 目标实例；取不到时返回 null
      */
-    private static Object getTarget(Object object) {
+    private Object getTarget(Object object) {
 
         if (!(object instanceof Advised)) {
             return null;

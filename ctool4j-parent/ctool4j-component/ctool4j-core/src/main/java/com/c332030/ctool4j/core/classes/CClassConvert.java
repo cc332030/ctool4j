@@ -4,6 +4,7 @@ import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import com.c332030.ctool4j.core.util.CDateUtils;
 import com.c332030.ctool4j.core.util.CNumUtils;
+import com.c332030.ctool4j.core.util.CStrUtils;
 import com.c332030.ctool4j.definition.interfaces.ICValue;
 import lombok.CustomLog;
 import lombok.experimental.UtilityClass;
@@ -55,8 +56,8 @@ import java.util.Date;
  *     <td>返回 0</td>
  *   </tr>
  *   <tr>
- *     <td>toBoolean 非 true/1</td>
- *     <td>返回 false</td>
+ *     <td>toBoolean 非法值（非 1/0/true/false，忽略大小写）</td>
+ *     <td>返回 null</td>
  *   </tr>
  *   <tr>
  *     <td>objectStr 系列 null</td>
@@ -74,7 +75,7 @@ import java.util.Date;
  * <h2>已知限制与取舍</h2>
  * <ul>
  *   <li>数值转换委托 CNumUtils 统一语义；布尔兼容 "1"/"0" 数字形式（Q24）。</li>
- *   <li>toBoolean 对 "true "（带空格）返回 false，严格匹配。</li>
+ *   <li>toBoolean 只认忽略大小写的 "1"/"0"/"true"/"false"，带空格等非法值返回 null（不静默当 false）。</li>
  * </ul>
  * <h2>设计要点</h2>
  * <p><b>数值转换</b></p>
@@ -93,7 +94,7 @@ import java.util.Date;
  * </ul>
  *
  * @since 2025/4/17
- * @version 1.0
+ * @version 1.2
  */
 @CustomLog
 @UtilityClass
@@ -168,15 +169,21 @@ public class CClassConvert {
     /**
      * 字符串转布尔值
      * <ul>
-     *   <li>{@code toBoolean(String)}：兼容 {@code "true"/"TRUE"} 与数字 {@code "1"}（Q24 修复），其余（null/空白/其他）为 false。</li>
+     *   <li>只认忽略大小写的 {@code "1"}/{@code "true"}（true）、{@code "0"}/{@code "false"}（false）。</li>
+     *   <li>其余值（含 null/空白/带空格）返回 null，不再静默当作 false。</li>
      * </ul>
      *
      * @param str 字符串
-     * @return 布尔值
+     * @return 布尔值；非法值返回 null
      */
     public Boolean toBoolean(String str) {
-        // Boolean.parseBoolean 仅识别 "true"/"false"，此处额外兼容数字 "1" 表示 true
-        return "1".equals(str) || Boolean.parseBoolean(str);
+        if("1".equalsIgnoreCase(str) || "true".equalsIgnoreCase(str)) {
+            return true;
+        }
+        if("0".equalsIgnoreCase(str) || "false".equalsIgnoreCase(str)) {
+            return false;
+        }
+        return null;
     }
 
     /**
@@ -191,12 +198,20 @@ public class CClassConvert {
 
     /**
      * 字符串转整数
+     * <ul>
+     *   <li>空/null/不可用值（如 {@code "null"}）返回 null，其中不可用关键字记 debug 日志。</li>
+     *   <li>非法值（如 {@code "1.5"}）抛 NumberFormatException。</li>
+     * </ul>
      *
      * @param str 字符串
      * @return 整数
      */
     public Integer toInt(String str) {
-        return CNumUtils.parseInt(str);
+        val result = CNumUtils.parseInt(str);
+        if(null == result && null != str && CStrUtils.NOT_AVAILABLE_STRINGS.contains(CStrUtils.trim(str))) {
+            log.debug("字符串转 int：\"null\" 等不可用值，返回 null：{}", str);
+        }
+        return result;
     }
 
     /**
@@ -221,12 +236,19 @@ public class CClassConvert {
 
     /**
      * Long 转整数
+     * <ul>
+     *   <li>溢出时返回 null，并记 error 日志。</li>
+     * </ul>
      *
      * @param value Long 值
-     * @return 整数
+     * @return 整数；溢出返回 null
      */
     public Integer toInt(Long value) {
-        return CNumUtils.toInt(value);
+        val intValue = CNumUtils.toInt(value);
+        if(null == intValue && null != value) {
+            log.error("Long 转 int 溢出，返回 null：{}", value);
+        }
+        return intValue;
     }
 
     /**
@@ -251,6 +273,9 @@ public class CClassConvert {
     public int intValue(Long value) {
         val intValue = CNumUtils.toInt(value);
         if(null == intValue) {
+            if(null != value) {
+                log.error("Long 转 int 溢出，返回 0：{}", value);
+            }
             return 0;
         }
         return intValue;
@@ -322,6 +347,9 @@ public class CClassConvert {
 
     /**
      * 字符串转浮点数
+     * <ul>
+     *   <li>NaN/Infinity（含 {@code "1e400"} 溢出）返回 0，并记 error 日志。</li>
+     * </ul>
      *
      * @param value 字符串
      * @return 浮点数
@@ -330,7 +358,12 @@ public class CClassConvert {
         if(null == value) {
             return null;
         }
-        return CNumUtils.parse(value, Float::parseFloat);
+        val result = CNumUtils.parse(value, Float::parseFloat);
+        if(null != result && (Float.isNaN(result) || Float.isInfinite(result))) {
+            log.error("字符串转 float：非法浮点值，返回 0：{}", value);
+            return 0f;
+        }
+        return result;
     }
 
     /**
@@ -349,6 +382,9 @@ public class CClassConvert {
 
     /**
      * BigDecimal 转 float
+     * <ul>
+     *   <li>溢出（结果为 Infinity）时返回 0，并记 error 日志。</li>
+     * </ul>
      *
      * @param value BigDecimal
      * @return float 值
@@ -357,7 +393,12 @@ public class CClassConvert {
         if(null == value) {
             return 0;
         }
-        return value.floatValue();
+        float result = value.floatValue();
+        if(Float.isInfinite(result)) {
+            log.error("BigDecimal 转 float 溢出，返回 0：{}", value);
+            return 0;
+        }
+        return result;
     }
 
     /**
@@ -372,6 +413,9 @@ public class CClassConvert {
 
     /**
      * 字符串转双精度浮点数
+     * <ul>
+     *   <li>NaN/Infinity（含 {@code "1e400"} 溢出）返回 0，并记 error 日志。</li>
+     * </ul>
      *
      * @param value 字符串
      * @return 双精度浮点数
@@ -380,7 +424,12 @@ public class CClassConvert {
         if(null == value) {
             return null;
         }
-        return CNumUtils.parse(value, Double::parseDouble);
+        val result = CNumUtils.parse(value, Double::parseDouble);
+        if(null != result && (Double.isNaN(result) || Double.isInfinite(result))) {
+            log.error("字符串转 double：非法浮点值，返回 0：{}", value);
+            return 0d;
+        }
+        return result;
     }
 
     /**
@@ -396,8 +445,12 @@ public class CClassConvert {
         }
         return valueNullable;
     }
+
     /**
      * Float 转 double
+     * <ul>
+     *   <li>经 {@code Float.toString} 桥接，避免二进制尾巴（如 0.1f → 0.10000000149011612）。</li>
+     * </ul>
      *
      * @param value Float 值
      * @return double 值
@@ -406,11 +459,14 @@ public class CClassConvert {
         if(null == value) {
             return 0;
         }
-        return value;
+        return Double.parseDouble(Float.toString(value));
     }
 
     /**
      * BigDecimal 转 double
+     * <ul>
+     *   <li>溢出（结果为 Infinity）时返回 0，并记 error 日志。</li>
+     * </ul>
      *
      * @param value BigDecimal
      * @return double 值
@@ -419,7 +475,12 @@ public class CClassConvert {
         if(null == value) {
             return 0;
         }
-        return value.doubleValue();
+        double result = value.doubleValue();
+        if(Double.isInfinite(result)) {
+            log.error("BigDecimal 转 double 溢出，返回 0：{}", value);
+            return 0;
+        }
+        return result;
     }
 
     /**
@@ -526,15 +587,15 @@ public class CClassConvert {
 
     /**
      * 字符串转 BigDecimal
+     * <ul>
+     *   <li>经 {@code CStrUtils.convertAvailable} 清洗（trim/剥引号/关键字视为空），与 toInt 等口径一致。</li>
+     * </ul>
      *
      * @param value 字符串
-     * @return BigDecimal，字符串为空时返回 null
+     * @return BigDecimal，字符串为空/不可用值时返回 null
      */
     public BigDecimal toBigDecimal(String value) {
-        if(StrUtil.isEmpty(value)) {
-            return null;
-        }
-        return new BigDecimal(value);
+        return CStrUtils.convertAvailable(value, BigDecimal::new);
     }
 
     /**

@@ -9,11 +9,11 @@ import com.c332030.ctool4j.spring.lifecycle.ICSpringInit;
 import lombok.CustomLog;
 import lombok.SneakyThrows;
 import lombok.val;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.PreDestroy;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -23,11 +23,11 @@ import java.util.stream.Collectors;
  * </p>
  *
  * <h2>能力目录</h2>
- * <p>{@code CFeignLocalClientInit}（{@code @Component} + {@code @ConditionalOnProperty}）实现 {@code ICSpringInit}、{@code AutoCloseable}，将本地客户端实例注册到 Nacos：</p>
+ * <p>{@code CFeignLocalClientInit}（{@code @Component} + {@code @ConditionalOnProperty}）实现 {@code ICSpringInit}、{@code AutoCloseable}、{@code DisposableBean}，将本地客户端实例注册到 Nacos：</p>
  * <ul>
  *   <li>构造时基于 Nacos 发现配置创建 {@code NamingService}。</li>
  *   <li>{@code onInit}：Spring 启动时将配置的本地实例注册到 Nacos。</li>
- *   <li>{@code close}（{@code @PreDestroy}）：取消注册并关闭命名服务，防重入。</li>
+ *   <li>{@code destroy}（容器销毁回调）：委托 {@code close}，取消注册并关闭命名服务，防重入。</li>
  * </ul>
  * <h2>兜底设计</h2>
  * <table border="1">
@@ -68,8 +68,10 @@ import java.util.stream.Collectors;
  * <p><b>生命周期</b></p>
  * <ul>
  *   <li>构造时 {@code NamingFactory.createNamingService(nacosProperties)}。</li>
- *   <li>Spring 不会调用 {@code AutoCloseable.close}，须经 {@code @PreDestroy} 在容器销毁时触发。</li>
- *   <li>{@code close} 防重入：{@code closed} volatile 标记，重复触发直接返回。</li>
+ *   <li>容器销毁经 {@link DisposableBean#destroy()} 委托 {@code close} 触发——不用 {@code @PreDestroy}：
+ *   其包名在 jdk8 档位（{@code javax.annotation}）与最新 LTS 档位（{@code jakarta.annotation}）不同，
+ *   用它会让本模块不得不按档位拆源目录。</li>
+ *   <li>{@code close} 防重入：{@code closed} volatile 标记，重复触发（显式调用 / inferred destroy-method）直接返回。</li>
  * </ul>
  *
  * @since 2025/1/13
@@ -78,7 +80,7 @@ import java.util.stream.Collectors;
 @CustomLog
 @Component
 @ConditionalOnProperty(prefix = "feign.client.local-instance", value = "enabled", havingValue = "true")
-public class CFeignLocalClientInit implements ICSpringInit, AutoCloseable {
+public class CFeignLocalClientInit implements ICSpringInit, AutoCloseable, DisposableBean {
 
     @Autowired
     CFeignLocalClientConfig clientConfig;
@@ -109,17 +111,24 @@ public class CFeignLocalClientInit implements ICSpringInit, AutoCloseable {
      * 关闭：取消注册本地实例并关闭命名服务，防重入
      */
     @Override
-    @PreDestroy
     @SneakyThrows
     public void close() {
-        // Spring 不会调用 AutoCloseable.close，须经 @PreDestroy 在容器销毁时触发；
-        // 防重入：@PreDestroy 与显式调用可能重复触发
+        // 防重入：本方法可能被显式调用、也可能经 DisposableBean.destroy / inferred destroy-method 触发
         if(closed) {
             return;
         }
         closed = true;
         doForClient("取消注册", namingService::deregisterInstance);
         namingService.shutDown();
+    }
+
+    /**
+     * 容器销毁回调（{@link DisposableBean}）：委托 {@link #close()}，
+     * 不用 {@code @PreDestroy}（其包名按档位不同，会让本模块被迫拆源目录）
+     */
+    @Override
+    public void destroy() {
+        close();
     }
 
     private void doForClient(String operateName, CBiConsumer<String, Instance> consumer) {

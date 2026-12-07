@@ -19,7 +19,9 @@ import java.util.Date;
  * <ul>
  *   <li>按「布尔 / 整数 / 长整数 / 浮点 / 大数 / 日期 / 枚举值 / 字符串」多个类型维度组织。</li>
  *   <li>数值转换覆盖正例、空/null 返回 null、非法值抛异常、溢出返回 null、原语默认值 0。</li>
- *   <li>布尔覆盖 true/false/null/大小写/数字 "1"/"0"（Q24）。</li>
+ *   <li>布尔覆盖 true/false/null/大小写/数字 "1"/"0"；非法值返回 null（本次修复）。</li>
+ *   <li>补充：溢出日志不影响返回值、BigDecimal→float/double 溢出归零、String→浮点非有限值归零、</li>
+ *   <li>toBigDecimal(String) 统一清洗、doubleValue(Float) 去二进制尾巴（本次修复）。</li>
  *   <li>日期覆盖 parse/format/mills/instant 互转；字符串系列覆盖 objectStr 及各类 xxxStr null 返回 null。</li>
  * </ul>
  * <h2>设计依据</h2>
@@ -90,27 +92,31 @@ import java.util.Date;
  * </ul>
  *
  * @since 2025/12/12
- * @version 1.0
+ * @version 1.2
  */
 public class CClassConvertTests {
 
     // ---- toBoolean ----
 
     /**
-     * 对应测试用例 1.1：true/false/null/大小写/数字 {@code 1}/{@code 0}（Q24）
+     * 对应测试用例 1.1：true/false/null/大小写/数字 {@code 1}/{@code 0}；非法值返回 null
      */
     @Test
     public void toBoolean() {
 
         Assertions.assertEquals(true, CClassConvert.toBoolean("true"));
         Assertions.assertEquals(true, CClassConvert.toBoolean("TRUE"));
-        Assertions.assertEquals(false, CClassConvert.toBoolean(null));
-        Assertions.assertEquals(false, CClassConvert.toBoolean("abc"));
-        Assertions.assertEquals(false, CClassConvert.toBoolean("true "));
-        Assertions.assertEquals(false, CClassConvert.toBoolean(" true"));
-        // Q24 修复：兼容 "1"/"0" 数字形式
         Assertions.assertEquals(true, CClassConvert.toBoolean("1"));
+        Assertions.assertEquals(false, CClassConvert.toBoolean("false"));
+        Assertions.assertEquals(false, CClassConvert.toBoolean("FALSE"));
         Assertions.assertEquals(false, CClassConvert.toBoolean("0"));
+        // 非法值（含 null/空白/带空格/其他）统一返回 null，不再静默当 false
+        Assertions.assertNull(CClassConvert.toBoolean(null));
+        Assertions.assertNull(CClassConvert.toBoolean("abc"));
+        Assertions.assertNull(CClassConvert.toBoolean("true "));
+        Assertions.assertNull(CClassConvert.toBoolean(" true"));
+        Assertions.assertNull(CClassConvert.toBoolean("yes"));
+        Assertions.assertNull(CClassConvert.toBoolean("2"));
 
     }
 
@@ -127,6 +133,8 @@ public class CClassConvertTests {
         Assertions.assertEquals(-123, CClassConvert.toInt("-123"));
         Assertions.assertNull(CClassConvert.toInt(""));
         Assertions.assertNull(CClassConvert.toInt(" "));
+        // "null" 关键字视为不可用，返回 null（记 debug 日志）
+        Assertions.assertNull(CClassConvert.toInt("null"));
         Assertions.assertNull(CClassConvert.toInt((String) null));
 
     }
@@ -255,6 +263,19 @@ public class CClassConvertTests {
     }
 
     /**
+     * String→float 非有限值 NaN/Infinity/-Infinity/1e400：返回 0（记 error 日志）
+     */
+    @Test
+    public void toFloat_nonFinite() {
+
+        Assertions.assertEquals(0f, CClassConvert.toFloat("NaN"));
+        Assertions.assertEquals(0f, CClassConvert.toFloat("Infinity"));
+        Assertions.assertEquals(0f, CClassConvert.toFloat("-Infinity"));
+        Assertions.assertEquals(0f, CClassConvert.toFloat("1e400"));
+
+    }
+
+    /**
      * 对应测试用例 4.2：null 返回 0、String/BigDecimal 形态
      */
     @Test
@@ -264,6 +285,8 @@ public class CClassConvertTests {
         Assertions.assertEquals(1.5f, CClassConvert.floatValue("1.5"));
         Assertions.assertEquals(0, CClassConvert.floatValue((BigDecimal) null));
         Assertions.assertEquals(2.5f, CClassConvert.floatValue(new BigDecimal("2.5")));
+        // 溢出：不再变 Infinity，返回 0（记 error 日志）
+        Assertions.assertEquals(0, CClassConvert.floatValue(new BigDecimal("1e40")));
 
     }
 
@@ -281,6 +304,19 @@ public class CClassConvertTests {
     }
 
     /**
+     * String→double 非有限值 NaN/Infinity/-Infinity/1e400：返回 0（记 error 日志）
+     */
+    @Test
+    public void toDouble_nonFinite() {
+
+        Assertions.assertEquals(0d, CClassConvert.toDouble("NaN"));
+        Assertions.assertEquals(0d, CClassConvert.toDouble("Infinity"));
+        Assertions.assertEquals(0d, CClassConvert.toDouble("-Infinity"));
+        Assertions.assertEquals(0d, CClassConvert.toDouble("1e400"));
+
+    }
+
+    /**
      * 对应测试用例 4.4：null 返回 0、String/Float/BigDecimal 形态
      */
     @Test
@@ -290,8 +326,12 @@ public class CClassConvertTests {
         Assertions.assertEquals(1.5d, CClassConvert.doubleValue("1.5"));
         Assertions.assertEquals(0, CClassConvert.doubleValue((Float) null));
         Assertions.assertEquals(2.5d, CClassConvert.doubleValue(2.5f));
+        // 去除二进制尾巴：0.1f 的 double 形态应为 0.1 而非 0.10000000149011612
+        Assertions.assertEquals(0.1d, CClassConvert.doubleValue(0.1f));
         Assertions.assertEquals(0, CClassConvert.doubleValue((BigDecimal) null));
         Assertions.assertEquals(3.5d, CClassConvert.doubleValue(new BigDecimal("3.5")));
+        // 溢出：不再变 Infinity，返回 0（记 error 日志）
+        Assertions.assertEquals(0, CClassConvert.doubleValue(new BigDecimal("1e400")));
 
     }
 
@@ -305,11 +345,15 @@ public class CClassConvertTests {
 
         Assertions.assertEquals(new BigDecimal("0"), CClassConvert.toBigDecimal("0"));
         Assertions.assertEquals(new BigDecimal("123.45"), CClassConvert.toBigDecimal("123.45"));
+        // 与 toInt 统一清洗口径：trim、剥引号、关键字视为空
+        Assertions.assertEquals(new BigDecimal("123"), CClassConvert.toBigDecimal(" 123"));
+        Assertions.assertEquals(new BigDecimal("123"), CClassConvert.toBigDecimal("'123'"));
         Assertions.assertNull(CClassConvert.toBigDecimal(""));
-        Assertions.assertThrowsExactly(NumberFormatException.class, () -> CClassConvert.toBigDecimal(" "));
+        Assertions.assertNull(CClassConvert.toBigDecimal(" "));
+        Assertions.assertNull(CClassConvert.toBigDecimal("null"));
+        Assertions.assertNull(CClassConvert.toBigDecimal((String) null));
         Assertions.assertThrowsExactly(NumberFormatException.class, () -> CClassConvert.toBigDecimal("abc"));
         Assertions.assertThrowsExactly(NumberFormatException.class, () -> CClassConvert.toBigDecimal("1,000"));
-        Assertions.assertNull(CClassConvert.toBigDecimal((String) null));
 
     }
 

@@ -16,7 +16,6 @@ import lombok.CustomLog;
 import lombok.SneakyThrows;
 import lombok.experimental.UtilityClass;
 import lombok.val;
-import lombok.var;
 
 import java.lang.annotation.Annotation;
 import java.lang.invoke.MethodHandle;
@@ -129,7 +128,7 @@ import java.util.stream.Collectors;
  * </ul>
  *
  * @since 2024/4/2
- * @version 1.3
+ * @version 1.4
  * @see "doc/design/method-handle.adoc"
  */
 @CustomLog
@@ -139,36 +138,31 @@ public class CReflectUtils {
     /**
      * 字段名到字段的缓存
      */
-    public static final CClassValue<Map<String, Field>> FIELD_MAP_CLASS_VALUE =
+    public final CClassValue<Map<String, Field>> FIELD_MAP_CLASS_VALUE =
             CClassValue.of(type -> CClassUtils.getMap(
                     type,
                     Class::getDeclaredFields,
+                    CReflectUtils::makeAccessible,
                     Field::getName,
-                    field -> {
-                        field.setAccessible(true);
-                        return field;
-                    }
+                    Function.identity()
             ));
 
     /**
      * 实例字段（非静态）名到字段的缓存
      */
-    public static final CClassValue<Map<String, Field>> INSTANCE_FIELD_MAP_CLASS_VALUE =
+    public final CClassValue<Map<String, Field>> INSTANCE_FIELD_MAP_CLASS_VALUE =
             CClassValue.of(type -> CClassUtils.getMap(
                     type,
                     Class::getDeclaredFields,
-                    field -> !CReflectUtils.isStatic(field),
+                    field -> !CReflectUtils.isStatic(field) && CReflectUtils.makeAccessible(field),
                     Field::getName,
-                    field -> {
-                        field.setAccessible(true);
-                        return field;
-                    }
+                    Function.identity()
             ));
 
     /**
      * 实例字段 getter MethodHandle 缓存（非静态字段，统一 Object 签名，供 invokeExact 快速路径直接调用）
      */
-    public static final CClassValue<Map<String, MethodHandle>> GETTER_HANDLE_MAP_CLASS_VALUE =
+    public final CClassValue<Map<String, MethodHandle>> GETTER_HANDLE_MAP_CLASS_VALUE =
             CClassValue.of(type -> CClassUtils.getMap(
                     type,
                     Class::getDeclaredFields,
@@ -180,7 +174,7 @@ public class CReflectUtils {
     /**
      * 实例字段 setter MethodHandle 缓存（非静态、非 final 字段，统一 Object 签名）
      */
-    public static final CClassValue<Map<String, MethodHandle>> SETTER_HANDLE_MAP_CLASS_VALUE =
+    public final CClassValue<Map<String, MethodHandle>> SETTER_HANDLE_MAP_CLASS_VALUE =
             CClassValue.of(type -> CClassUtils.getMap(
                     type,
                     Class::getDeclaredFields,
@@ -197,16 +191,12 @@ public class CReflectUtils {
      * {@code setAccessible(true)}，可访问性不构成限制）。行为副作用：{@code getConstructors(Type, Class...)}
      * 的匹配面随之扩大到非 public 构造器（按参数类型匹配，不改变匹配语义）。</p>
      */
-    private static final CClassValue<Map<Integer, List<Constructor<?>>>> CONSTRUCTOR_MAP_CLASS_VALUE =
-            CClassValue.of(type -> {
-
-                val constructors = type.getDeclaredConstructors();
-                for (val constructor : constructors) {
-                    constructor.setAccessible(true);
-                }
-                return Arrays.stream(constructors)
-                        .collect(Collectors.groupingBy(Constructor::getParameterCount));
-            });
+    private final CClassValue<Map<Integer, List<Constructor<?>>>> CONSTRUCTOR_MAP_CLASS_VALUE =
+            CClassValue.of(type -> Arrays.stream(type.getDeclaredConstructors())
+                    // 模块强封装拒绝访问的构造器（如 java.util.TreeSet 的包私有构造）如实剔除，
+                    // 不让一次 InaccessibleObjectException 冒泡使整个构造器表不可用（同 makeAccessible 的取舍）
+                    .filter(CReflectUtils::makeAccessible)
+                    .collect(Collectors.groupingBy(Constructor::getParameterCount)));
 
     /**
      * 获取类所有构造器（按参数个数分组，含非 public 构造器）
@@ -234,9 +224,17 @@ public class CReflectUtils {
         // 不得改为 CArrUtils.convert(args, Object::getClass)：遇 null 实参抛空指针；
         // 也不得直接传 args（Object[] 既匹配本重载又匹配类型版，传 null 数组时重载歧义、
         // 会按本重载递归调用自身直至栈溢出）
-        val argTypes = ArrayUtil.isEmpty(args)
-                ? CArrUtils.EMPTY_OBJECT_ARRAY
-                : Arrays.stream(args).map(arg -> null == arg ? null : arg.getClass()).toArray(Object[]::new);
+        Object[] argTypes;
+        if(ArrayUtil.isEmpty(args)) {
+            argTypes = CArrUtils.EMPTY_OBJECT_ARRAY;
+        } else {
+            argTypes = Arrays.stream(args).map(arg -> {
+                if(null == arg) {
+                    return null;
+                }
+                return arg.getClass();
+            }).toArray(Object[]::new);
+        }
         return getConstructors(tClass, CArrUtils.convert(argTypes, Class[]::new, CObjUtils::anyType));
     }
 
@@ -265,7 +263,7 @@ public class CReflectUtils {
         val matchConstructors = new ArrayList<Constructor<?>>();
         for (val constructor : constructors) {
 
-            var match = true;
+            boolean match = true;
             val parameterTypes = constructor.getParameterTypes();
             for (int i = 0; i < parameterTypes.length; i++) {
 
@@ -320,7 +318,7 @@ public class CReflectUtils {
      * （如 {@link #newInstance(Constructor, Object...)}）生成并缓存同一句柄，命中即共享、免去重复 unreflect；
      * 本处按类只计算一次，弱 key 缓存查找不构成重复开销</p>
      */
-    private static final CClassValue<MethodHandle> NO_ARG_CONSTRUCTOR_HANDLE_CLASS_VALUE =
+    private final CClassValue<MethodHandle> NO_ARG_CONSTRUCTOR_HANDLE_CLASS_VALUE =
             CClassValue.of(type -> {
 
                 val noArgConstructor = getNoArgConstructor(type);
@@ -374,7 +372,7 @@ public class CReflectUtils {
     /**
      * 类所有方法缓存
      */
-    public static final CClassValue<List<Method>> ALL_METHODS_CLASS_VALUE =
+    public final CClassValue<List<Method>> ALL_METHODS_CLASS_VALUE =
         CClassValue.of(CReflectUtils::getAllMethods);
 
     /**
@@ -390,7 +388,7 @@ public class CReflectUtils {
     /**
      * 方法名到方法列表的缓存
      */
-    public static final CClassValue<Map<String, List<Method>>> METHOD_MAP_CLASS_VALUE =
+    public final CClassValue<Map<String, List<Method>>> METHOD_MAP_CLASS_VALUE =
             CClassValue.of(type -> ALL_METHODS_CLASS_VALUE.get(type)
                     .stream()
                     .collect(Collectors.groupingBy(Method::getName))
@@ -512,6 +510,79 @@ public class CReflectUtils {
     public Field getField(Class<?> type, String fieldName) {
         return Optional.ofNullable(getAllFieldMap(type).get(fieldName))
                 .orElseThrow(() -> new IllegalArgumentException(type + " no field with name: " + fieldName));
+    }
+
+    /**
+     * 把字段置为可访问，返回其是否<b>真的</b>可访问
+     *
+     * <p><b>为什么需要这个方法</b>：JDK 16 起模块系统默认强封装（{@code --illegal-access=deny}），
+     * 对 {@code java.base} 等模块的<b>非导出包</b>里的字段调用 {@link Field#setAccessible(boolean)}
+     * 会抛 {@code java.lang.reflect.InaccessibleObjectException}（如 {@code java.util.ArrayList}
+     * 继承自 {@code AbstractList} 的 {@code modCount}）。JDK 8 无模块系统、一律放行，
+     * 故该差异只在最新 LTS 档位暴露。</p>
+     *
+     * <p><b>失败即视为不可访问</b>：这类字段属 JDK 内部实现，反射读写本就不该依赖
+     * （结构拷贝会得到空壳对象，参见 {@code CBeanUtils} 的「JDK 未提供拷贝协议」降级）。
+     * 故此处如实返回 {@code false}、由调用方<b>过滤掉该字段</b>，而不是让异常冒泡中断
+     * 整个字段扫描——一次 {@code setAccessible} 失败不该让「同类其余字段」全部不可用。</p>
+     *
+     * <p><b>只按类名识别强封装异常</b>：{@code InaccessibleObjectException} 是 JDK 9 才有的类，
+     * 主代码以 Java 8 为目标版本（jdk8 档位直接用 {@code javac} 编译该源码），
+     * 直接 catch 该类型会编译失败；故捕获 {@link RuntimeException} 后按类名判定，
+     * 其余运行时异常原样抛出（不吞掉真实错误）。</p>
+     *
+     * @param field 字段
+     * @return true 表示已置为可访问（或本就可访问）；false 表示 JDK 模块强封装拒绝访问
+     */
+    public boolean makeAccessible(Field field) {
+        try {
+            field.setAccessible(true);
+            return true;
+        } catch (RuntimeException e) {
+            if (!isInaccessibleObjectException(e)) {
+                throw e;
+            }
+            log.debug("字段被模块强封装拒绝访问，按不可访问跳过：{}.{}",
+                    field.getDeclaringClass().getName(), field.getName());
+            return false;
+        }
+    }
+
+    /**
+     * 是否 JDK 9+ 模块强封装抛出的 {@code InaccessibleObjectException}
+     *
+     * <p>按类名判定而非 {@code instanceof}：该类在 JDK 8 不存在，而主代码目标版本为 Java 8
+     * （jdk8 档位由 {@code javac} 直接编译本源码），引用它会编译失败。</p>
+     *
+     * @param e 异常
+     * @return true 表示模块强封装拒绝访问
+     */
+    private boolean isInaccessibleObjectException(Throwable e) {
+        return "java.lang.reflect.InaccessibleObjectException".equals(e.getClass().getName());
+    }
+
+    /**
+     * 把构造器置为可访问，返回其是否<b>真的</b>可访问（与 {@link #makeAccessible(Field)} 同源取舍）
+     *
+     * <p>模块强封装下 {@code java.util.TreeSet} 的包私有构造器
+     * {@code TreeSet(NavigableMap)} 等会被拒绝访问；该类构造器对反射实例化无意义，
+     * 如实剔除即可，不应使「同类其余构造器」一并失效。</p>
+     *
+     * @param constructor 构造器
+     * @return true 表示已置为可访问；false 表示 JDK 模块强封装拒绝访问
+     */
+    public boolean makeAccessible(Constructor<?> constructor) {
+        try {
+            constructor.setAccessible(true);
+            return true;
+        } catch (RuntimeException e) {
+            if (!isInaccessibleObjectException(e)) {
+                throw e;
+            }
+            log.debug("构造器被模块强封装拒绝访问，按不可访问剔除：{}({})",
+                    constructor.getDeclaringClass().getName(), constructor.getParameterCount());
+            return false;
+        }
     }
 
     /**
@@ -776,7 +847,7 @@ public class CReflectUtils {
         // 多次访问：按方法名反复调用（业务侧循环/逐字段处理），句柄按 Method 弱 key 缓存；
         // 实例方法句柄须绑定接收者，bindTo 每次新建——接收者逐次不同，绑定句柄不可缓存（缓存会持有接收者引用）
         val handle = CMethodHandleUtils.getHandle(method);
-        var invoker = handle;
+        MethodHandle invoker = handle;
         if (!isStatic(method)) {
             invoker = handle.bindTo(value);
         }
@@ -810,9 +881,9 @@ public class CReflectUtils {
         Class<T> annotationClass
     ) {
 
-        var annotationMap = ELEMENT_ANNOTATION_CACHE.get(element, k -> new ConcurrentHashMap<>());
+        Map<Class<? extends Annotation>, Object> annotationMap = ELEMENT_ANNOTATION_CACHE.get(element, k -> new ConcurrentHashMap<>());
 
-        var annotation = annotationMap.get(annotationClass);
+        Object annotation = annotationMap.get(annotationClass);
         if(null == annotation) {
             synchronized (annotationMap) {
                 annotation = annotationMap
