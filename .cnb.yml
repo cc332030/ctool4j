@@ -1,3 +1,6 @@
+include:
+  - https://cnb.cool/cc332030/git/-/blob/master/cnb/mirror.yml
+
 # 每个 JDK 档位各起一条 pipeline：构建验证（gradle build）+ 发布到私服（dev / main 推送时）。
 #
 # **流水线本体只写一份**：实体是下面的 `.jdk-build` 锚点，各档位在 `push` 数组里只写
@@ -15,14 +18,10 @@
 #   `JDK_VERSION=.. gradlew publish`”（低版本工具链交给 foojay 现场下载，本平台 runner 解归档必失败），
 #   且只 publish 不 verify（测试根本不跑）。详见本文件末尾「为什么不复用 gradle 仓库的发布模板」。
 #
-# GitHub 镜像（`cc332030/git` 的 `cnb/mirror.yml`）**暂不接回**，原因不在构建侧：
-#   它是按分支推 `git push`（不带 `--force`）的，而本分支的历史被 squash 过（`--force` 推的），
-#   GitHub 上的 `dev` 还停在 squash 前的 71 个提交上，两边已分叉。接回来只会每次推送都在
-#   `mirror` stage 报 `! HEAD:refs/heads/dev [rejected] (non-fast-forward)`、把整条流水线拖红
-#   （实测：build `cnb-c72-1k782csdl`，`mirror` stage 2.3s 失败，两个 gradle 档位不受影响）。
-#   要恢复这条能力，得先让镜像侧能处理"上游改写过历史"——给 `push-github-https.sh` 的
-#   `git push` 加 `--force-with-lease`（或对 CNB 侧显式声明"本仓库允许重写历史"），
-#   然后对 GitHub 的 `dev` 做一次强制对齐。这两步都在 `cc332030/git` 仓库里，不在本仓范围内。
+# GitHub 镜像由文件顶部 `include` 的 `cc332030/git` `cnb/mirror.yml` 提供，随 dev / main 推送触发。
+#   此前摘掉是因为镜像侧按分支裸 `git push`、不带 `--force`，而本仓 dev 历史被 squash 过，
+#   接回会在 `mirror` stage 报 `non-fast-forward` 把整条流水线拖红；上游已改为对 dev 强推
+#   （`operation/mirror/node/lib/runtime/push-options.js`），前置满足，故接回。
 #
 # 发布口径与迁移前 Maven 一致（原来由 `cc332030/maven` 的 `cnb/publish.yml` 承担）：
 #   - 触发：`dev` / `main` 推送（原来就是这两个分支推 `mvnw clean deploy`）；
@@ -32,7 +31,7 @@
 #     推包时连 `GET maven-metadata.xml` 都回 403（实测：本流水线第一版这么写，publish 全挂）。
 #   **每个档位各发各的坐标**：jdk8 档是 `x.y.z-jdk8-SNAPSHOT`、最新 LTS 档是 `x.y.z-SNAPSHOT`，
 #   故发布必须跟着每个档位各跑一次，不能只发一侧（否则另一侧的使用方取不到构件）。
-#   `publish` 排在 `verify` 之后：验证不过就不发布。
+#   `publish` 紧跟在同一个 stage 的 `build` + `sum-tests.py` 之后：验证不过就不发布。
 #
 # 与 agent/AGENTS-PROJECT.MD「改动后必须真验证」对齐：跑的是 `gradle build`
 # （编译 + 单测 + javadoc），不是只跑 compileJava。
@@ -46,7 +45,9 @@
 #   - `--refresh-dependencies`：`~/.gradle/caches` 缓存卷连"429 失败"的解析结果一起缓存，
 #     一旦连续两次构建落到同一台 runner，不刷新就会一直读到那次失败。刷新只重取动态版本与
 #     缺失构件，已固定的静态坐标仍走本地命中；
-#   - /root/.gradle/caches 挂缓存卷，依赖坐标解析结果跨构建复用、不再每次重下。
+#   - /root/.gradle/caches 挂缓存卷，依赖坐标解析结果跨构建复用、不再每次重下；
+#     缓存卷按 JDK 档位分组（group 带 ${JDK_VERSION}，写法同 `cc332030/maven` 的
+#     `cnb/publish.yml`），jdk8/jakarta 两侧的解析结果各存各的，不互相污染导致频繁失效。
 #
 # 构建环境缺的东西一律用 apt 在 prepare 阶段装齐（缺什么装什么，**不写"缺了就跳过"的分支**——
 # 那等于校验手段从未执行、输出却是绿的；也**不为绕开一个缺件去改写既有脚本**，
@@ -72,7 +73,8 @@
     image: ibm-semeru-runtimes:open-25-jdk
     volumes:
       - /root/.gradle/wrapper:copy-on-write
-      - ${CNB_REPO_NAME}-gradle-caches:copy-on-write
+      - /root/.gradle/jdks:copy-on-write
+      - ${CNB_REPO_NAME}-gradle-caches-jdk${JDK_VERSION}:/root/.gradle/caches:copy-on-write
   stages:
     - name: prepare
       timeout: 15m
@@ -93,8 +95,9 @@
         # 先让 JDK 落点可见：认不到工具链时 Gradle 只会报"没找到"，日志里有这两行才好定位
         echo "JAVA_HOME=${JAVA_HOME}"
         ls -d /usr/lib/jvm/* 2>/dev/null || echo "no JDK under /usr/lib/jvm (image JDK only)"
-    - name: verify
-      timeout: 30m
+    - name: verify-and-publish
+      timeout: 60m
+      imports: https://cnb.cool/${CNB_GROUP_SLUG}/secrets/-/blob/main/secrets.yml
       script: |
         set -e
         # 统一摘掉 JAVA_TOOL_OPTIONS：镜像带的是 OpenJ9 专用参数（-XX:+PortableSharedCache、
@@ -104,17 +107,13 @@
         # 且 Gradle 会把它传给 test / javadoc fork 出的进程。
         # 为省下一点类共享收益而给每个档位留一条分支不值得，故所有档位一律摘掉。
         unset JAVA_TOOL_OPTIONS
+
+        # 验证：gradle build（编译 + 单测 + javadoc）
         sh gradlew --no-daemon --no-build-cache --refresh-dependencies \
           -Porg.gradle.java.installations.auto-download=false build
         # 用例数从测试报告汇总，不把数字手写进文档（规范：改动后必须真验证）
         python3 script/sum-tests.py
-    - name: publish
-      timeout: 30m
-      imports: https://cnb.cool/${CNB_GROUP_SLUG}/secrets/-/blob/main/secrets.yml
-      script: |
-        set -e
-        # JAVA_TOOL_OPTIONS 的处理见 verify stage（publish 同样会 fork JDK 跑 javadoc 等任务）
-        unset JAVA_TOOL_OPTIONS
+
         # 发布目标与凭据一律在 script 内 export（不写进流水线声明）：
         #   - 地址按 ${CNB_GROUP_SLUG} 拼，由 shell 展开——不依赖配置期的变量替换；
         #   - 密码取密钥仓库的 CNB_TOKEN_ARTIFACTORY：内置 CNB_TOKEN 只带制品读权限，推包会 403。
@@ -124,6 +123,10 @@
         export NEXUS_SNAPSHOT_URL="https://maven.cnb.cool/${CNB_GROUP_SLUG}/maven-snapshot/-/packages/"
         export NEXUS_RELEASE_ID="${CNB_GROUP_SLUG}-release"
         export NEXUS_RELEASE_URL="https://maven.cnb.cool/${CNB_GROUP_SLUG}/maven-release/-/packages/"
+        # 不并成一条 `gradlew build publish`：项目开了 org.gradle.parallel=true，而 publish 并不
+        # dependsOn build/test，单条命令下别的模块的 publish 可能先于本模块单测跑完就上传，
+        # 整条流水线失败时制品已经发出去了。保留两次调用、中间过 sum-tests.py，
+        # 靠 set -e 保证「验证不过就不发布」。
         sh gradlew --no-daemon --no-build-cache \
           -Porg.gradle.java.installations.auto-download=false publish
 
@@ -160,7 +163,8 @@
 #
 # 3. **档位之间没有隔离**。模板在一个 job 里串行跑各档位（`clean publish` × N）；本文件是每档位
 #    一条 pipeline 并行跑：一档失败不拦另一档，日志与耗时各算各的。模板挂的卷名
-#    `${CNB_REPO_NAME}-${JDK_VERSION}` 与本文件的 `-gradle-caches` 也不是同一套。
+#    `${CNB_REPO_NAME}-${JDK_VERSION}` 与本文件的 `-gradle-caches-jdk${JDK_VERSION}` 也不是同一套；
+#    但卷名按 JDK 档位分组这一点本文件已与它对齐（避免两侧依赖缓存互相踩踏）。
 #
 # 4. **模板的 init 脚本给依赖解析加了 `mavenLocal()`**（`conf/init.gradle.kts` 的
 #    `dependencyResolutionManagement.repositories`）。本项目明令不用 mavenLocal：本机 `mvn install`
