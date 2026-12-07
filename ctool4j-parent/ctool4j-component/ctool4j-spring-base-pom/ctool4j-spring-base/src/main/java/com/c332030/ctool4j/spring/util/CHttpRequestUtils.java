@@ -107,7 +107,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * </ul>
  *
  * @since 2026/9/24
- * @version 1.0
+ * @version 1.1
  */
 @CustomLog
 @UtilityClass
@@ -121,7 +121,7 @@ public class CHttpRequestUtils {
     /**
      * 请求后-清洁工作回调
      */
-    private static final Set<CBiConsumer<CHttpRequest, CHttpResponse>> CLEAR_CONSUMERS = new CopyOnWriteArraySet<>();
+    private final Set<CBiConsumer<CHttpRequest, CHttpResponse>> CLEAR_CONSUMERS = new CopyOnWriteArraySet<>();
 
     /**
      * 注册请求前初始化回调
@@ -196,8 +196,9 @@ public class CHttpRequestUtils {
     }
 
     /**
+     * 是否不在接口请求上下文（{@link #hasRequest()} 的反向判定）
+     *
      * @return 结果
-     * @see CHttpRequestUtils#hasRequest()
      */
     public boolean noRequest() {
         return !hasRequest();

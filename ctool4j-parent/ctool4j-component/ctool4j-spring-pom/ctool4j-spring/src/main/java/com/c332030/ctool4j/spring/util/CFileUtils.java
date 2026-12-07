@@ -6,7 +6,6 @@ import cn.hutool.core.util.StrUtil;
 import com.c332030.ctool4j.core.util.CMap;
 import lombok.experimental.UtilityClass;
 import lombok.val;
-import lombok.var;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.boot.web.server.MimeMappings;
@@ -36,7 +35,7 @@ import java.util.Map;
  * <p>静态工具</p>
  *
  * @since 2026/7/15
- * @version 1.0
+ * @version 1.1
  */
 @UtilityClass
 public class CFileUtils {
@@ -63,7 +62,6 @@ public class CFileUtils {
 
     /**
      * 获取文件类型
-     * <p>
      *
      * @param file 文件名
      * @return 后缀（不含".")
@@ -77,7 +75,6 @@ public class CFileUtils {
 
     /**
      * 获取文件类型
-     * <p>
      *
      * @param fileName 文件名
      * @return 后缀（不含".")
@@ -127,10 +124,10 @@ public class CFileUtils {
      */
     public String getMimeType(String path, String defaultType) {
 
-        var extension = Opt.ofBlankAble(getFileType(path))
+        String extension = Opt.ofBlankAble(getFileType(path))
             .orElse(path);
 
-        var mimeType = MimeMappings.DEFAULT.get(extension);
+        String mimeType = MimeMappings.DEFAULT.get(extension);
         if(StringUtils.isEmpty(mimeType)) {
             mimeType = EXTRA_MIME_TYPE_MAP.get(extension);
         }

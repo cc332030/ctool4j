@@ -37,11 +37,12 @@ import org.springframework.mock.env.MockEnvironment;
  *   <li>1.2 容器参数实例化（newInstance）：无参构造 / 参数最多的构造（实参从容器解析）/ 无构造方法 / 同参数个数多个构造方法（对应测试方法 1.8-1.11）</li>
  *   <li>1.3 容器取值（getBean）：框架自有上下文命中 / 自有上下文为空时走 Hutool 兜底 / 兜底上下文已关闭时快速失败（对应测试方法 1.12-1.15）</li>
  *   <li>1.4 兜底窗口：自有上下文为空时走 Hutool 兜底（1.13）、兜底上下文已关闭时快速失败、不取别的容器的 Bean（1.14-1.15）</li>
+ *   <li>1.5 应用名兜底：配置未注入时返回空串、不抛异常（1.16）——调用点是启动成功日志，名字缺失不该带崩启动</li>
  * </ul>
  *
  *
  * @since 2026/6/2
- * @version 1.2
+ * @version 1.3
  * @see CSpringUtils
  */
 @CTool4jSpringBootTest
@@ -177,6 +178,25 @@ public class CSpringUtilsTests {
             () -> CSpringUtils.newInstance(MultiConstructorBean.class)
         );
         Assertions.assertTrue(exception.getMessage().contains("不支持多个相同参数构造方法"));
+    }
+
+    /**
+     * 测试配置未注入时取应用名不抛异常
+     * <p>对应测试用例 1.16：{@code CSpringConfigBeans} 的静态配置字段为 {@code null}（容器未装配完、
+     * 或同进程内被其他用例清空）时，{@code getApplicationName()} 返回空串——它的唯一调用点是
+     * 启动成功日志，不能因为「名字没配」把应用启动带崩</p>
+     */
+    @Test
+    public void getApplicationName_withoutConfig_returnsEmpty() {
+
+        val ownConfig = CSpringConfigBeans.getSpringApplicationConfig();
+        try {
+            CSpringConfigBeans.setSpringApplicationConfig(null);
+            Assertions.assertEquals("", CSpringUtils.getApplicationName());
+        } finally {
+            CSpringConfigBeans.setSpringApplicationConfig(ownConfig);
+        }
+
     }
 
     /**

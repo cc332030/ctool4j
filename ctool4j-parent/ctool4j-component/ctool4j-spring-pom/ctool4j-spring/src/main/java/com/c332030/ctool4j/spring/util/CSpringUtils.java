@@ -75,7 +75,7 @@ import java.util.function.Consumer;
  * </ul>
  *
  * @since 2025/9/10
- * @version 1.0
+ * @version 1.2
  */
 @CustomLog
 @UtilityClass
@@ -91,10 +91,19 @@ public class CSpringUtils {
 
     /**
      * 获取当前应用名称
-     * @return 应用名称
+     *
+     * <p>未注入配置或未配置名字时返回空串，<b>不抛异常</b>：本方法唯一的调用点是启动完成日志
+     * （{@code CStartedApplicationRunner}），日志不该因为"名字没配"把应用启动带崩——
+     * 名字缺失只影响日志可读性，不影响应用本身。</p>
+     *
+     * @return 应用名称；未配置时返回空串
      */
     public String getApplicationName() {
-        return CSpringConfigBeans.getSpringApplicationConfig().getName();
+        val config = CSpringConfigBeans.getSpringApplicationConfig();
+        if (null == config || null == config.getName()) {
+            return "";
+        }
+        return config.getName();
     }
 
     /**
@@ -151,7 +160,7 @@ public class CSpringUtils {
      * 调用点，只能从 Hutool 一侧取到——这正是本兜底覆盖的窗口。</p>
      *
      * <p><b>兜底的边界（避免取到别的容器）</b>：Hutool 的 {@code applicationContext} 是进程级静态字段，
-     * 任何一次容器刷新都会覆盖它、且容器关闭后**不清空**。故兜底先取 {@code SpringUtil.getApplicationContext()}
+     * 任何一次容器刷新都会覆盖它、且容器关闭后<b>不清空</b>。故兜底先取 {@code SpringUtil.getApplicationContext()}
      * 并校验其活动性（{@code ConfigurableApplicationContext#isActive}），再由校验通过的上下文直接取 Bean——
      * 不调用 {@code SpringUtil.getBean(Class)}（其内部经 {@code getBeanFactory()} 优先取 {@code beanFactory}，
      * 与本处校验的不是同一个对象，校验就落空了）；不可用或已关闭时抛错快速失败，
@@ -298,7 +307,11 @@ public class CSpringUtils {
      */
     public CProfileEnum getActiveProfile() {
         val activeProfiles = getApplicationContext().getEnvironment().getActiveProfiles();
-        return CProfileEnum.of(ArrayUtil.isEmpty(activeProfiles) ? null : activeProfiles[0]);
+        String activeProfile = null;
+        if (!ArrayUtil.isEmpty(activeProfiles)) {
+            activeProfile = activeProfiles[0];
+        }
+        return CProfileEnum.of(activeProfile);
     }
 
     /**

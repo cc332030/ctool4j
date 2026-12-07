@@ -11,10 +11,10 @@ import lombok.AllArgsConstructor;
 import lombok.CustomLog;
 import lombok.val;
 import org.redisson.api.RLock;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
-import javax.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,12 +52,12 @@ import java.util.function.Supplier;
  * <p>详细设计、详细步骤、兜底与已知限制见各方法与内部类 javadoc。</p>
  *
  * @since 2025/9/26
- * @version 1.0
+ * @version 1.1
  */
 @CustomLog
 @Service
 @AllArgsConstructor
-public class CCacheService {
+public class CCacheService implements DisposableBean {
 
     /**
      * 异步刷新专用线程池：daemon 线程不阻塞 JVM 退出；独立于 commonPool，避免与业务并行流抢占。
@@ -122,11 +122,14 @@ public class CCacheService {
      * 容器销毁时关闭异步刷新线程池：允许已提交任务执行完（shutdown 不中断），
      * daemon 线程本就随 JVM 退出，此处保证资源有序释放
      *
+     * <p>用 {@link DisposableBean} 而非 {@code @PreDestroy}：后者在 jdk8 档位（{@code javax.annotation}）
+     * 与最新 LTS 档位（{@code jakarta.annotation}）包名不同，用它会让本模块不得不按档位拆源目录。</p>
+     *
      * <ul>
      *   <li>{@link #destroy()}：容器销毁时关闭异步刷新线程池。</li>
      * </ul>
      */
-    @PreDestroy
+    @Override
     public void destroy() {
         REFRESH_EXECUTOR.shutdown();
     }
@@ -481,7 +484,12 @@ public class CCacheService {
                 .onLockFail(onLockFail);
 
             return lockBuilder.execute(() -> computeAndWrite(key, tClass, valueSupplier,
-                t -> null == expireDurationFunction ? expireDuration : expireDurationFunction.apply(t)));
+                t -> {
+                    if (null == expireDurationFunction) {
+                        return expireDuration;
+                    }
+                    return expireDurationFunction.apply(t);
+                }));
         }
 
         /**
@@ -530,7 +538,10 @@ public class CCacheService {
                             // 双重检查：锁内可能已被其他线程刷新（未到期）；TTL=-1（永久缓存）也无需刷新；
                             // TTL=-2（key 不存在）不在此分支，继续计算写缓存（Q6）
                             val currentWithTtl = redisService.getValueWithTtl(key, tClass);
-                            val currentTtl = null == currentWithTtl ? null : currentWithTtl.getTtl();
+                            Long currentTtl = null;
+                            if (null != currentWithTtl) {
+                                currentTtl = currentWithTtl.getTtl();
+                            }
                             if (null != currentTtl
                                 && (currentTtl == -1L || currentTtl > 0 && currentTtl * 1000 > refreshWindow.toMillis())
                             ) {
@@ -543,9 +554,10 @@ public class CCacheService {
                                 return null;
                             }
 
-                            val cacheDuration = null == expireDurationFunction
-                                ? expireDuration
-                                : expireDurationFunction.apply(tNew);
+                            Duration cacheDuration = expireDuration;
+                            if (null != expireDurationFunction) {
+                                cacheDuration = expireDurationFunction.apply(tNew);
+                            }
                             redisService.setValue(key, tNew, cacheDuration);
                             log.debug("cacheBuilder refreshAsync refresh successfully, key: {}, cacheDuration: {}",
                                 key, cacheDuration);

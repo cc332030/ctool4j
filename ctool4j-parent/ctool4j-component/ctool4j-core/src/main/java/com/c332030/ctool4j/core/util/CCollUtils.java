@@ -12,7 +12,6 @@ import com.c332030.ctool4j.definition.function.CFunction;
 import com.c332030.ctool4j.definition.function.CPredicate;
 import lombok.experimental.UtilityClass;
 import lombok.val;
-import lombok.var;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -122,7 +121,7 @@ import java.util.stream.Stream;
  * </ul>
  *
  * @since 2024/11/21
- * @version 1.0
+ * @version 1.1
  */
 @UtilityClass
 public class CCollUtils {
@@ -135,7 +134,10 @@ public class CCollUtils {
      * @return 原集合或空集合
      */
     public <T> Collection<T> defaultEmpty(Collection<T> collection) {
-        return CollUtil.isEmpty(collection) ? CList.of() : collection;
+        if(CollUtil.isEmpty(collection)) {
+            return CList.of();
+        }
+        return collection;
     }
 
     /**
@@ -146,7 +148,10 @@ public class CCollUtils {
      * @return 原列表或空列表
      */
     public <T> List<T> defaultEmpty(List<T> list) {
-        return CollUtil.isEmpty(list) ? CList.of() : list;
+        if(CollUtil.isEmpty(list)) {
+            return CList.of();
+        }
+        return list;
     }
 
     /**
@@ -157,7 +162,10 @@ public class CCollUtils {
      * @return 原集合或空集合
      */
     public <T> Set<T> defaultEmpty(Set<T> list) {
-        return CollUtil.isEmpty(list) ? CSet.of() : list;
+        if(CollUtil.isEmpty(list)) {
+            return CSet.of();
+        }
+        return list;
     }
 
     /**
@@ -277,7 +285,10 @@ public class CCollUtils {
      */
     public <P> List<P> concatOne(P p, Collection<? extends P> collection) {
 
-        val size1 = null == p ? 0 : 1;
+        int size1 = 0;
+        if(null != p) {
+            size1 = 1;
+        }
         val size2 = size(collection);
 
         val list = new ArrayList<P>(size1 + size2);
@@ -300,7 +311,10 @@ public class CCollUtils {
      */
     public <P> List<P> concatOne(Collection<? extends P> collection, P p) {
 
-        val size1 = null == p ? 0 : 1;
+        int size1 = 0;
+        if(null != p) {
+            size1 = 1;
+        }
         val size2 = size(collection);
 
         val list = new ArrayList<P>(size1 + size2);
@@ -667,7 +681,10 @@ public class CCollUtils {
      * @return 列表
      */
     public <O, R> List<R> convertToList(O o, CFunction<O, List<R>> function) {
-        return Objects.nonNull(o) ? function.apply(o) : CList.of();
+        if(Objects.nonNull(o)) {
+            return function.apply(o);
+        }
+        return CList.of();
     }
 
     /**
@@ -679,8 +696,11 @@ public class CCollUtils {
      * @param <R>      集合元素类型
      * @return 集合
      */
-    public static <O, R> Set<R> convertToSet(O o, CFunction<O, Set<R>> function) {
-        return Objects.nonNull(o) ? function.apply(o) : CSet.of();
+    public <O, R> Set<R> convertToSet(O o, CFunction<O, Set<R>> function) {
+        if(Objects.nonNull(o)) {
+            return function.apply(o);
+        }
+        return CSet.of();
     }
 
     /**
@@ -692,8 +712,11 @@ public class CCollUtils {
      * @param <R>      集合元素类型
      * @return 集合
      */
-    public static <O, R> Collection<R> convertToCollection(O o, CFunction<O, Collection<R>> function) {
-        return Objects.nonNull(o) ? function.apply(o) : CList.of();
+    public <O, R> Collection<R> convertToCollection(O o, CFunction<O, Collection<R>> function) {
+        if(Objects.nonNull(o)) {
+            return function.apply(o);
+        }
+        return CList.of();
     }
 
     /**
@@ -704,7 +727,7 @@ public class CCollUtils {
      * @param <T>        元素类型
      * @return 字符串集合
      */
-    public static <T> Collection<String> convertString(Collection<T> collection, CFunction<T, String> convert) {
+    public <T> Collection<String> convertString(Collection<T> collection, CFunction<T, String> convert) {
         return convert(collection, convert, StrUtil::isNotBlank);
     }
 
@@ -717,7 +740,7 @@ public class CCollUtils {
      * @param <K>        目标元素类型
      * @return 转换后的集合
      */
-    public static <T, K> Collection<K> convertCollection(Collection<T> collection, CFunction<Collection<T>, Collection<K>> convert) {
+    public <T, K> Collection<K> convertCollection(Collection<T> collection, CFunction<Collection<T>, Collection<K>> convert) {
 
         collection = defaultEmpty(collection);
         collection = collection.stream()
@@ -741,7 +764,7 @@ public class CCollUtils {
      * @param <T>  元素类型
      * @return 列表
      */
-    public static <T> List<T> newList(int size) {
+    public <T> List<T> newList(int size) {
         if(0 == size) {
             return CList.of();
         }
@@ -755,7 +778,7 @@ public class CCollUtils {
      * @param <T>  元素类型
      * @return 集合
      */
-    public static <T> Set<T> newSet(int size) {
+    public <T> Set<T> newSet(int size) {
         if(0 == size) {
             return CSet.of();
         }
@@ -769,7 +792,7 @@ public class CCollUtils {
      * @param <T>  元素类型
      * @return 有序集合
      */
-    public static <T> Set<T> newLinkedSet(int size) {
+    public <T> Set<T> newLinkedSet(int size) {
         if(0 == size) {
             return CSet.of();
         }
@@ -784,7 +807,7 @@ public class CCollUtils {
      * @param <V>  值类型
      * @return Map
      */
-    public static <K, V> Map<K, V> newMap(int size) {
+    public <K, V> Map<K, V> newMap(int size) {
         if(0 == size) {
             return CMap.of();
         }
@@ -799,7 +822,7 @@ public class CCollUtils {
      * @param <V>  值类型
      * @return 有序 Map
      */
-    public static <K, V> Map<K, V> newLinkedMap(int size) {
+    public <K, V> Map<K, V> newLinkedMap(int size) {
         if(0 == size) {
             return CMap.of();
         }
@@ -814,7 +837,7 @@ public class CCollUtils {
      * @param <T>        元素类型
      * @return 是否包含
      */
-    public static <T> boolean contains(Collection<T> collection, T element) {
+    public <T> boolean contains(Collection<T> collection, T element) {
         if(CollUtil.isEmpty(collection)) {
             return false;
         }
@@ -829,7 +852,7 @@ public class CCollUtils {
      * @param <T>   元素类型
      * @return 元素，越界或为空时返回 null
      */
-    public static <T> T get(List<T> list, int index) {
+    public <T> T get(List<T> list, int index) {
         if(CollUtil.isEmpty(list) || index < 0 || index >= list.size()) {
             return null;
         }
@@ -844,7 +867,7 @@ public class CCollUtils {
      * @param <T>        元素类型
      * @return 第一个元素，为空时返回 null
      */
-    public static <T> T first(Collection<T> collection) {
+    public <T> T first(Collection<T> collection) {
 
         if(CollUtil.isEmpty(collection)) {
             return null;
@@ -864,7 +887,7 @@ public class CCollUtils {
      * @param <T>        元素类型
      * @return 最后一个元素，为空时返回 null
      */
-    public static <T> T last(Collection<T> collection) {
+    public <T> T last(Collection<T> collection) {
 
         if(CollUtil.isEmpty(collection)) {
             return null;
@@ -876,7 +899,7 @@ public class CCollUtils {
         }
 
         val iterator = collection.iterator();
-        var last = iterator.next();
+        T last = iterator.next();
         while(iterator.hasNext()) {
             last = iterator.next();
         }
@@ -912,7 +935,7 @@ public class CCollUtils {
      * @param <U>        比较值类型
      * @return 最小值，为空时返回 null
      */
-    public static <T, U extends Comparable<? super U>> T min(Collection<T> collection, CFunction<? super T, ? extends U> convert) {
+    public <T, U extends Comparable<? super U>> T min(Collection<T> collection, CFunction<? super T, ? extends U> convert) {
 
         if(CollUtil.isEmpty(collection)) {
             return null;
@@ -947,7 +970,7 @@ public class CCollUtils {
      * @param <U>        比较值类型
      * @return 最大值，为空时返回 null
      */
-    public static <T, U extends Comparable<? super U>> T max(Collection<T> collection, CFunction<? super T, ? extends U> convert) {
+    public <T, U extends Comparable<? super U>> T max(Collection<T> collection, CFunction<? super T, ? extends U> convert) {
 
         if(CollUtil.isEmpty(collection)) {
             return null;
@@ -980,7 +1003,7 @@ public class CCollUtils {
      * @param <T>        元素类型
      * @return Stream
      */
-    public static <T> Stream<T> stream(Collection<T> collection) {
+    public <T> Stream<T> stream(Collection<T> collection) {
         return defaultEmpty(collection).stream();
     }
 
@@ -993,7 +1016,7 @@ public class CCollUtils {
      * @param <K>        键类型
      * @return 不可变 Map
      */
-    public static <T, K> Map<K, T> toMap(
+    public <T, K> Map<K, T> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey
     ) {
@@ -1010,7 +1033,7 @@ public class CCollUtils {
      * @param <K>        键类型
      * @return 不可变 Map
      */
-    public static <T, K> Map<K, T> toMap(
+    public <T, K> Map<K, T> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey,
             CPredicate<K> predicate
@@ -1028,7 +1051,7 @@ public class CCollUtils {
      * @param <K>          键类型
      * @return 不可变 Map
      */
-    public static <T, K> Map<K, T> toMap(
+    public <T, K> Map<K, T> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey,
             CBiFunction<T, T, T> mergeFunction
@@ -1047,7 +1070,7 @@ public class CCollUtils {
      * @param <K>          键类型
      * @return 不可变 Map
      */
-    public static <T, K> Map<K, T> toMap(
+    public <T, K> Map<K, T> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey,
             CPredicate<K> predicate,
@@ -1067,7 +1090,7 @@ public class CCollUtils {
      * @param <V>        值类型
      * @return 不可变 Map
      */
-    public static <T, K, V> Map<K, V> toMap(
+    public <T, K, V> Map<K, V> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey,
             CFunction<T, V> toValue
@@ -1087,7 +1110,7 @@ public class CCollUtils {
      * @param <V>          值类型
      * @return 不可变 Map
      */
-    public static <T, K, V> Map<K, V> toMap(
+    public <T, K, V> Map<K, V> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey,
             CFunction<T, V> toValue,
@@ -1109,7 +1132,7 @@ public class CCollUtils {
      * @param <V>          值类型
      * @return 不可变 Map
      */
-    public static <T, K, V> Map<K, V> toMap(
+    public <T, K, V> Map<K, V> toMap(
             Collection<T> collection,
             CFunction<T, K> toKey,
             CFunction<T, V> toValue,
@@ -1148,7 +1171,7 @@ public class CCollUtils {
 
             if(null == map) {
                 // key 已保证非空，据其类型推断 Map 实现（枚举键用 EnumMap，其余用 LinkedHashMap）
-                map = CMapUtils.<K, V>newMap(key.getClass(), collection.size());
+                map = CMapUtils.newMap(key.getClass(), collection.size());
             }
 
             map.compute(key,

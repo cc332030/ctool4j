@@ -98,7 +98,7 @@ import java.util.*;
  * </ul>
  *
  * @since 2026/8/16
- * @version 1.2
+ * @version 1.3
  * @see CBeanUtils
  * @see CBeanUtilsTests
  * @see CBeanUtilsCopyContractTests
@@ -849,6 +849,28 @@ public class CBeanUtilsMoreTests {
         Assertions.assertEquals(2.5d, to.getDoubleVal());
         // toBoolean 额外兼容数字 "1" 表示 true
         Assertions.assertTrue(to.getBoolVal());
+    }
+
+    /**
+     * 单字段转换失败（字符串格式非法抛 NFE）只跳过该字段，不影响其余字段（CONVERT 分支捕获异常）
+     */
+    @Test
+    public void copyStrToNumber_convertFailureSkipsOnlyField() {
+
+        val from = new StrToNumberFrom();
+        from.setIntVal("1.5"); // toInt("1.5") 抛 NumberFormatException → 该字段跳过
+        from.setLongVal("456");
+        from.setDecimalVal("7.89");
+        from.setFloatVal("1.5");
+        from.setDoubleVal("2.5");
+
+        val to = CBeanUtils.copy(from, new StrToNumberTo());
+
+        Assertions.assertNull(to.getIntVal(), "转换失败的字段跳过，不写入");
+        Assertions.assertEquals(456L, to.getLongVal(), "其余字段照常转换");
+        Assertions.assertEquals(0, to.getDecimalVal().compareTo(new BigDecimal("7.89")));
+        Assertions.assertEquals(1.5f, to.getFloatVal());
+        Assertions.assertEquals(2.5d, to.getDoubleVal());
     }
 
     @Data

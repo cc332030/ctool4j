@@ -9,7 +9,6 @@ import com.c332030.ctool4j.definition.function.CConsumer;
 import lombok.CustomLog;
 import lombok.experimental.UtilityClass;
 import lombok.val;
-import lombok.var;
 import org.slf4j.event.Level;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
@@ -112,7 +111,7 @@ public class CClassUtils {
     /**
      * 基础包名集合（以包名加点为后缀，用于前缀匹配）
      */
-    public static final Set<String> BASE_PACKAGES_START = BASE_PACKAGES
+    public final Set<String> BASE_PACKAGES_START = BASE_PACKAGES
         .stream()
         .map(e -> e + ".")
         .collect(Collectors.toSet());
@@ -120,7 +119,7 @@ public class CClassUtils {
     /**
      * 基本数据类型集合
      */
-    public static final Set<Class<?>> BASE_CLASSES = CSet.of(
+    public final Set<Class<?>> BASE_CLASSES = CSet.of(
             byte.class,
             short.class,
             int.class,
@@ -156,7 +155,7 @@ public class CClassUtils {
      * <p>结果按类缓存（类所属包名固定，判断结果不会变化），消除热路径每次
      * 类名前缀匹配开销</p>
      *
-     * <h2>JDK 类判断（isJdkClass）</h2>
+     * <p><b>JDK 类判断（isJdkClass）</b></p>
      * <ul>
      *   <li>结果按类缓存（{@code CClassValue}）：基本类型或类名以 {@code BASE_PACKAGES_START}（java./javax./sun./jdk. 等）开头</li>
      *   <li>即为 JDK 类。</li>
@@ -171,7 +170,7 @@ public class CClassUtils {
     /**
      * JDK 类判断缓存（按类）
      */
-    private static final CClassValue<Boolean> IS_JDK_CLASS_CLASS_VALUE =
+    private final CClassValue<Boolean> IS_JDK_CLASS_CLASS_VALUE =
             CClassValue.of(CClassUtils::checkJdkClass);
 
     /**
@@ -180,7 +179,7 @@ public class CClassUtils {
      * @param clazz 类
      * @return 是否为 JDK 类
      */
-    private static boolean checkJdkClass(Class<?> clazz) {
+    private boolean checkJdkClass(Class<?> clazz) {
 
         if (BASE_CLASSES.contains(clazz)) {
             return true;
@@ -342,7 +341,7 @@ public class CClassUtils {
                 .collect(Collectors.toList());
         } finally {
             val cost = System.currentTimeMillis() - startMills;
-            var level = Level.DEBUG;
+            Level level = Level.DEBUG;
             if(cost > 500) {
                 level = Level.WARN;
             }
@@ -419,7 +418,7 @@ public class CClassUtils {
 
         val classes = new ArrayList<Class<?>>();
 
-        var type = tClass;
+        Class<?> type = tClass;
         do {
 
             classes.add(type);
