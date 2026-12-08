@@ -1,180 +1,30 @@
 include:
+  # GitHub 镜像（随 dev / main 推送同步）
   - https://cnb.cool/cc332030/git/-/blob/master/cnb/mirror.yml
+  # 公共 Gradle 验证 + 发布 job（cc332030/gradle）。档位只作参数，脚本无分支；
+  # 构建镜像 ci-builder 已预装 JDK8 + 最新 LTS + python3，这里不再 apt 装包。
+  - https://cnb.cool/cc332030/gradle/-/blob/master/cnb/publish-job.yml
 
-# 每个 JDK 档位各起一条 pipeline：构建验证（gradle build）+ 发布到私服（dev / main 推送时）。
-#
-# **流水线本体只写一份**：实体是下面的 `.jdk-build` 锚点，各档位在 `push` 数组里只写
-# `- <<: *jdk-build` 加自己那份 `env`——stages 的脚本里**没有**任何"按档位分支"的语句，
-# 档位差异全部由 env 注入（见锚点开头说明）。接入第三个 JDK 版本时，只多一条
-# `- <<: *jdk-build` + 它的 env，锚点一个字都不用动。写法同 `cc332030/maven` 的 `cnb/publish.yml`。
-#   不抽成 include 的模板文件，是因为平台**不支持跨文件使用 YAML 锚点**（`&` / `*`）：
-#   `!reference` 只能整值替换，没法在引用结果上再合并 per-档位的 env，抽出去反而得把 env
-#   写进模板、再各自覆盖整份 stages。锚点只在单文件内有效，故「共用」与「一处定义」同文件完成。
-#
-# 为什么不再 include 共用发布流水线：
-#   本 PR 把构建体系从 Maven 换成了 Gradle，而共用发布流水线跑的是 `mvnw`——新树里已没有它，
-#   跑起来必挂；且它不覆盖「最新 LTS 档」的验证与发布。
-#   `cc332030/gradle` 的 `cnb/publish.yml` 同样不能直接引：它把 JDK 档位写成“同一个容器里逐个
-#   `JDK_VERSION=.. gradlew publish`”（低版本工具链交给 foojay 现场下载，本平台 runner 解归档必失败），
-#   且只 publish 不 verify（测试根本不跑）。详见本文件末尾「为什么不复用 gradle 仓库的发布模板」。
-#
-# GitHub 镜像由文件顶部 `include` 的 `cc332030/git` `cnb/mirror.yml` 提供，随 dev / main 推送触发。
-#   此前摘掉是因为镜像侧按分支裸 `git push`、不带 `--force`，而本仓 dev 历史被 squash 过，
-#   接回会在 `mirror` stage 报 `non-fast-forward` 把整条流水线拖红；上游已改为对 dev 强推
-#   （`operation/mirror/node/lib/runtime/push-options.js`），前置满足，故接回。
-#
-# 发布口径与迁移前 Maven 一致（原来由 `cc332030/maven` 的 `cnb/publish.yml` 承担）：
-#   - 触发：`dev` / `main` 推送（原来就是这两个分支推 `mvnw clean deploy`）；
-#   - 目标：私服 `maven.cnb.cool/${CNB_GROUP_SLUG}/maven-snapshot`（版本以 `-SNAPSHOT` 结尾时）；
-#   - 凭据：`${CNB_TOKEN_USER_NAME}` + 密钥仓库里的 `CNB_TOKEN_ARTIFACTORY`（与原来同源）。
-#     **不能用流水线内置的 `${CNB_TOKEN}`**：那是构建期临时令牌，只带制品**读**权限，
-#     推包时连 `GET maven-metadata.xml` 都回 403（实测：本流水线第一版这么写，publish 全挂）。
-#   **每个档位各发各的坐标**：jdk8 档是 `x.y.z-jdk8-SNAPSHOT`、最新 LTS 档是 `x.y.z-SNAPSHOT`，
-#   故发布必须跟着每个档位各跑一次，不能只发一侧（否则另一侧的使用方取不到构件）。
-#   `publish` 紧跟在同一个 stage 的 `build` + `sum-tests.py` 之后：验证不过就不发布。
-#
-# 与 agent/AGENTS-PROJECT.MD「改动后必须真验证」对齐：跑的是 `gradle build`
-# （编译 + 单测 + javadoc），不是只跑 compileJava。
-#
-# 提速要点：
-#   - 每个档位各起一条 pipeline，并行跑（stage 内 jobs 是串行，所以不合并成一个 pipeline）；
-#   - `--no-build-cache`：CI 的 workspace 每次都是新的，build cache 命中不了几次，
-#     却要为每个任务做一次 cache key 计算；关掉换来的是实打实的配置期时间；
-#   - 工具链只作本地探测（`auto-download=false`）：档位 JDK 已由 prepare 装好，
-#     缺了要当场报"没找到"，而不是先下 100MB 再撞解包失败；
-#   - `--refresh-dependencies`：`~/.gradle/caches` 缓存卷连"429 失败"的解析结果一起缓存，
-#     一旦连续两次构建落到同一台 runner，不刷新就会一直读到那次失败。刷新只重取动态版本与
-#     缺失构件，已固定的静态坐标仍走本地命中；
-#   - /root/.gradle/caches 挂缓存卷，依赖坐标解析结果跨构建复用、不再每次重下；
-#     缓存卷按 JDK 档位分组（group 带 ${JDK_VERSION}，写法同 `cc332030/maven` 的
-#     `cnb/publish.yml`），jdk8/jakarta 两侧的解析结果各存各的，不互相污染导致频繁失效。
-#
-# 构建环境缺的东西一律用 apt 在 prepare 阶段装齐（缺什么装什么，**不写"缺了就跳过"的分支**——
-# 那等于校验手段从未执行、输出却是绿的；也**不为绕开一个缺件去改写既有脚本**，
-# 如把 `python3 script/sum-tests.py` 换成 sh + awk 版）。
-#
-# 包源：依赖源 `MAVEN_CENTRAL` 的默认值在根 gradle.properties，要临时换源就在 env 里设同名变量，
-# 它高于该文件。插件源不读该文件——buildSrc 是独立 included build，镜像静态声明在
-# buildSrc/build.gradle.kts；settings 自身的插件（foojay）只有 gradlePluginPortal() 一个源。
-
-# 一个 JDK 档位的完整流水线，实体只此一份。档位通过两个 env 键接入：
-#   - `JDK_VERSION`（必填）：决定启用哪一侧容器（8 → javax，其他 → jakarta）与依赖版本档位；
-#   - `JDK_TOOLCHAIN_PKG`（可选）：本档位的编译工具链 apt 包，如 `openjdk-8-jdk-headless`。
-#     不设表示直接用镜像自带的 JDK 25 作工具链——脚本里未定义的变量空展开、apt 那一步不受影响。
-#     不要为了"有个默认值"在锚点里写 `JDK_TOOLCHAIN_PKG: ""`：`<<:` 合并不做深合并，
-#     档位自己那份 env 会把锚点的 env **整个**覆盖掉，写了也不生效，只会误导。
-# 两个键都只被脚本原样引用，脚本里没有 `if 档位` 这类分支。
-.jdk-build: &jdk-build
-  services:
-    - docker
-  docker:
-    # 基础镜像固定是最新 LTS：Gradle 自身要求 JDK 17+ 才跑得起来，不能换成 8 之类的旧镜像。
-    # 低版本 JDK 只作**编译工具链**，由 prepare 用发行版包装到这里来。
-    image: ibm-semeru-runtimes:open-25-jdk
-    volumes:
-      - /root/.gradle/wrapper:copy-on-write
-      - /root/.gradle/jdks:copy-on-write
-      - ${CNB_REPO_NAME}-gradle-caches-jdk${JDK_VERSION}:/root/.gradle/caches:copy-on-write
-  stages:
-    - name: prepare
-      timeout: 15m
-      script: |
-        set -e
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update -qq
-        # python3：`python3 script/sum-tests.py` 缺它时报 `sh: 1: python3: not found`、退出码 127，
-        #   gradle 明明 BUILD SUCCESSFUL、整条流水线却因此判失败。
-        # ${JDK_TOOLCHAIN_PKG}：本档位的编译工具链，未设时为空。
-        #   **不能交给 foojay 在配置期下载**：本平台 runner 上解 JDK 归档必失败
-        #   （归档本身完好，tar 一路 `Cannot mkdir/open: Function not implemented`；Gradle 据此报
-        #   `Unpacked JDK archive does not contain a Java home`，配置期直接失败且报错看不出真实原因）。
-        #   发行版包装到 /usr/lib/jvm/java-<版本>-openjdk-amd64，由 Gradle 工具链自动探测认到，
-        #   不需要显式指定 installations.paths。
-        apt-get install -y -qq --no-install-recommends python3 ${JDK_TOOLCHAIN_PKG}
-        python3 -V
-        # 先让 JDK 落点可见：认不到工具链时 Gradle 只会报"没找到"，日志里有这两行才好定位
-        echo "JAVA_HOME=${JAVA_HOME}"
-        ls -d /usr/lib/jvm/* 2>/dev/null || echo "no JDK under /usr/lib/jvm (image JDK only)"
-    - name: verify-and-publish
-      timeout: 60m
-      imports: https://cnb.cool/${CNB_GROUP_SLUG}/secrets/-/blob/main/secrets.yml
-      script: |
-        set -e
-        # 统一摘掉 JAVA_TOOL_OPTIONS：镜像带的是 OpenJ9 专用参数（-XX:+PortableSharedCache、
-        # -Xshareclasses=name=...,cacheDir=...），只在"工具链就是镜像自带 JDK"时才有意义。
-        # 一旦某档位另装了工具链（apt 装的是 HotSpot），它不认 -Xshareclasses，而那不是 -XX 前缀、
-        # -XX:+IgnoreUnrecognizedVMOptions 兜不住，JVM 一启动就 "Could not create the Java Virtual Machine"，
-        # 且 Gradle 会把它传给 test / javadoc fork 出的进程。
-        # 为省下一点类共享收益而给每个档位留一条分支不值得，故所有档位一律摘掉。
-        unset JAVA_TOOL_OPTIONS
-
-        # 验证：gradle build（编译 + 单测 + javadoc）
-        sh gradlew --no-daemon --no-build-cache --refresh-dependencies \
-          -Porg.gradle.java.installations.auto-download=false build
-        # 用例数从测试报告汇总，不把数字手写进文档（规范：改动后必须真验证）
-        python3 script/sum-tests.py
-
-        # 发布目标与凭据一律在 script 内 export（不写进流水线声明）：
-        #   - 地址按 ${CNB_GROUP_SLUG} 拼，由 shell 展开——不依赖配置期的变量替换；
-        #   - 密码取密钥仓库的 CNB_TOKEN_ARTIFACTORY：内置 CNB_TOKEN 只带制品读权限，推包会 403。
-        export NEXUS_USERNAME="${CNB_TOKEN_USER_NAME}"
-        export NEXUS_PASSWORD="${CNB_TOKEN_ARTIFACTORY}"
-        export NEXUS_SNAPSHOT_ID="${CNB_GROUP_SLUG}-snapshot"
-        export NEXUS_SNAPSHOT_URL="https://maven.cnb.cool/${CNB_GROUP_SLUG}/maven-snapshot/-/packages/"
-        export NEXUS_RELEASE_ID="${CNB_GROUP_SLUG}-release"
-        export NEXUS_RELEASE_URL="https://maven.cnb.cool/${CNB_GROUP_SLUG}/maven-release/-/packages/"
-        # 不并成一条 `gradlew build publish`：项目开了 org.gradle.parallel=true，而 publish 并不
-        # dependsOn build/test，单条命令下别的模块的 publish 可能先于本模块单测跑完就上传，
-        # 整条流水线失败时制品已经发出去了。保留两次调用、中间过 sum-tests.py，
-        # 靠 set -e 保证「验证不过就不发布」。
-        sh gradlew --no-daemon --no-build-cache \
-          -Porg.gradle.java.installations.auto-download=false publish
-
+# 每个 JDK 档位一条 pipeline，复用 cc332030/gradle 的 .gradle-verify-publish：
+# imports / services / docker / stages 全部经 !reference 引用公共片段，档位差异只在 name 与 env.JDK_VERSION。
+# imports 拉密钥仓库的 CNB_TOKEN_ARTIFACTORY：ci-builder 在私有仓库，公开仓库流水线必须显式带凭据才能拉镜像。
+# 镜像 cc332030/gradle/ci-builder:latest 把 Temurin 8 与 25 装在 /usr/lib/jvm 标准位置，
+# Gradle 工具链自动探测，无需改本仓任何 gradle 配置。
+# publish 紧跟在 build + 单测汇总之后：验证不过不发布；每档位各发各的坐标
+# （jdk8 档 x.y.z-jdk8-SNAPSHOT、最新 LTS 档 x.y.z-SNAPSHOT）。
 "(dev|main)":
   push:
-    # 一个档位一条，共用上面 `.jdk-build` 的整份配置；档位差异只在 env 与 name 里。
-    # 接入第三个 JDK 版本：照抄一条，改 JDK_VERSION；它需要另装工具链就加 JDK_TOOLCHAIN_PKG。
     - name: gradle-jdk25
-      <<: *jdk-build
+      imports: !reference [.gradle-verify-publish, imports]
+      services: !reference [.gradle-verify-publish, services]
+      docker: !reference [.gradle-verify-publish, docker]
+      stages: !reference [.gradle-verify-publish, stages]
       env:
         JDK_VERSION: "25"
     - name: gradle-jdk8
-      <<: *jdk-build
+      imports: !reference [.gradle-verify-publish, imports]
+      services: !reference [.gradle-verify-publish, services]
+      docker: !reference [.gradle-verify-publish, docker]
+      stages: !reference [.gradle-verify-publish, stages]
       env:
         JDK_VERSION: "8"
-        JDK_TOOLCHAIN_PKG: openjdk-8-jdk-headless
-
-# ==================== 为什么不复用 gradle 仓库的发布模板 ====================
-#
-# `cc332030/gradle` 的 `cnb/publish.yml` / `cnb/publish-and-rerun-with-jdk8.yml` 是「一套流水线
-# 跑所有档位」的另一种解法，思路与本文件一致（档位只作参数、脚本无分支），但替换不了这里。
-# 四处硬伤，逐条核过（依据是该仓库 master 的这两个文件 + ctool4k 的实际构建日志）：
-#
-# 1. **只 publish、不 verify**。模板 stages 只有 `init`（下载 ~/.gradle 的 gradle.properties 与
-#    init.gradle.kts）和 `publish`（`sh gradlew clean publish`）。`publish` 不依赖 `test` / `javadoc`，
-#    单测与 javadoc 一条都不跑。换过去等于把「改动后必须真验证」在 CI 上整个撤掉。
-#
-# 2. **低版本档位靠 foojay 现场下载工具链，在本平台必失败**。模板是「同一容器里 for 循环：
-#    `JDK_VERSION=8 sh gradlew clean publish`」，编译工具链没预装，只能由 foojay 在配置期去下。
-#    本平台 runner 上解 JDK 归档恒失败（tar 一路 `Cannot mkdir/open: Function not implemented`），
-#    Gradle 报 `Unpacked JDK archive does not contain a Java home`、配置期即挂且看不出原因。
-#    本文件的做法是 apt 装 `openjdk-8-jdk-headless` + `auto-download=false`，缺了当场报"没找到"。
-#    （`publish-and-rerun-with-jdk8.yml` 只多一档 `JDK_VERSION_COMPILE: 8`，问题完全相同。）
-#
-# 3. **档位之间没有隔离**。模板在一个 job 里串行跑各档位（`clean publish` × N）；本文件是每档位
-#    一条 pipeline 并行跑：一档失败不拦另一档，日志与耗时各算各的。模板挂的卷名
-#    `${CNB_REPO_NAME}-${JDK_VERSION}` 与本文件的 `-gradle-caches-jdk${JDK_VERSION}` 也不是同一套；
-#    但卷名按 JDK 档位分组这一点本文件已与它对齐（避免两侧依赖缓存互相踩踏）。
-#
-# 4. **模板的 init 脚本给依赖解析加了 `mavenLocal()`**（`conf/init.gradle.kts` 的
-#    `dependencyResolutionManagement.repositories`）。本项目明令不用 mavenLocal：本机 `mvn install`
-#    的旧快照会被就近取用，同一提交在不同机器上解析到不同构件，且缺件时静默回退。要复用就得先改它。
-#
-# 模板里有两处这里没有、值得记下的点：
-#   - `conf/gradle.properties` 把执行期开关配成一整套（parallel / configuration-cache / caching /
-#     stacktrace / 动态版本缓存时长），本文件只在根 gradle.properties 里开了前三项；
-#   - `conf/init.gradle.kts` 用 `beforeSettings { dependencyResolutionManagement { repositories } }`
-#     统一注入镜像与私服，比本项目「buildSrc 里手写 configureSharedRepositories」更省行数。
-#     本项目没采用，是因为 `beforeSettings` 阶段读不到项目属性（实测取到空），且与 settings 里的
-#     工具链插件块抢「第一个顶层块」的位置——理由见 buildSrc 与
-#     `gradle/plugin-repositories.init.gradle.kts` 的头注释。
